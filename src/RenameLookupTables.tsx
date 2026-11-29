@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Button, Modal } from "./components";
 import { availableLookupName, lookupUpdateError, readLookupPaste, type LookupPaste, type TableLookup } from "./renameTable";
+import { createUuid } from "./uuid";
 import type { RenameLookupTable } from "./types";
 
 export function LookupPasteFields({ paste, onChange, parsed, replacing = false }: {
@@ -126,7 +127,7 @@ function LookupTableEditor({ table, tables, bindings, onSave, onClose }: {
     <div className="modal-footer">
       <Button onClick={onClose}>取消</Button>
       <Button primary disabled={!data || !!error} onClick={() => {
-        if (data && !error) onSave({ ...data, id: table?.id ?? crypto.randomUUID(), name: name.trim() });
+        if (data && !error) onSave({ ...data, id: table?.id ?? createUuid(), name: name.trim() });
       }}>{table && pasting ? "保存并替换对照表" : "保存对照表"}</Button>
     </div>
   </Modal>;

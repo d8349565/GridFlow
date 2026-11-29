@@ -2,6 +2,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { Button, Modal } from "./components";
 import { defaultRules } from "./api";
 import { outputNameError } from "./summary";
+import { createUuid } from "./uuid";
 import type { RuleSet, SourceFile } from "./types";
 
 export default function OutputManager({ rules, files, activeId, onChange, onSelect, onClose }: {
@@ -10,7 +11,7 @@ export default function OutputManager({ rules, files, activeId, onChange, onSele
 }) {
   const sheetNames = [...new Set(files.flatMap((f) => f.sheets.map((s) => s.name)))];
   function add() {
-    const id = crypto.randomUUID();
+    const id = createUuid();
     let number = rules.outputSheets.length + 1;
     while (rules.outputSheets.some((o) => o.name === `汇总表 ${number}`)) number++;
     onChange({ ...rules, outputSheets: [...rules.outputSheets, {

@@ -8,7 +8,10 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const version = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
+const packageSource = join(root, "fnos/package");
+const manifest = readFileSync(join(packageSource, "manifest"), "utf8");
+const version = /^version=(\d+\.\d+\.\d+)$/m.exec(manifest)?.[1];
+if (!version) throw new Error("飞牛 manifest 缺少有效的版本号");
 const platforms = {
   x86: { target: "x86_64-unknown-linux-gnu", filename: "x86_64", duck: "amd64", machine: 62, sha256: "b845005f5132a7d8180057c35e14a7626632258782f871a90861b19c1c03841b" },
   arm: { target: "aarch64-unknown-linux-gnu", filename: "arm64", duck: "arm64", machine: 183, sha256: "b72ed9f05003f5e9d2015f7ceada6416b377d9dd33169cdde3c9e33897856eee" },
@@ -74,7 +77,7 @@ checkElf(resolve(server));
 run(process.execPath, [join(root, "node_modules/typescript/bin/tsc"), "--noEmit"]);
 run(process.execPath, [join(root, "node_modules/vite/bin/vite.js"), "build", "--mode", "fnos"]);
 
-cpSync(join(root, "fnos/package"), pkg, { recursive: true });
+cpSync(packageSource, pkg, { recursive: true });
 for (const folder of ["wizard", "app/server", "app/lib", "app/ui/images"]) mkdirSync(join(pkg, folder), { recursive: true });
 // fnpack requires every lifecycle entry even when the package has no setup work for it.
 for (const phase of ["install", "upgrade", "uninstall", "config"]) {
@@ -82,8 +85,7 @@ for (const phase of ["install", "upgrade", "uninstall", "config"]) {
     writeFileSync(join(pkg, `cmd/${phase}_${hook}`), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   }
 }
-const manifest = join(pkg, "manifest");
-writeFileSync(manifest, readFileSync(manifest, "utf8").replace(/^version=.*$/m, `version=${version}`).replace(/^platform=.*$/m, `platform=${platform}`));
+writeFileSync(join(pkg, "manifest"), manifest.replace(/^platform=.*$/m, `platform=${platform}`));
 copyFileSync(resolve(server), join(pkg, "app/server/gridflow-fnos"));
 copyFileSync(duckLib, join(pkg, "app/lib/libduckdb.so"));
 cpSync(join(cache, "fnos-web"), join(pkg, "app/web"), { recursive: true });

@@ -10,7 +10,8 @@ import {
 } from "react";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { version as appVersion } from "../package.json";
+import { version as desktopVersion } from "../package.json";
+import fnosManifest from "../fnos/package/manifest?raw";
 import {
   FileSpreadsheet,
   FolderOpen,
@@ -88,6 +89,7 @@ import {
   isTauri,
 } from "./api";
 import { isFnos, listenForBrowserFiles, spreadsheetExtensions, uploadFiles } from "./fnos";
+import { createUuid } from "./uuid";
 import type {
   Workspace,
   RuleSet,
@@ -111,6 +113,7 @@ import type {
   SheetRange,
 } from "./types";
 const Chart = lazy(() => import("./Chart"));
+const appVersion = isFnos ? /^version=([^\r\n]+)$/m.exec(fnosManifest)?.[1] ?? desktopVersion : desktopVersion;
 function ImportStatus({ onError }: { onError: (error: unknown) => void }) {
   const [progress, setProgress] = useState<ImportProgress | null>(null);
   const [stopping, setStopping] = useState(false);
@@ -2477,7 +2480,7 @@ export default function App() {
                   fixedCells: [
                     ...r.fixedCells,
                     {
-                      id: crypto.randomUUID(),
+                      id: createUuid(),
                       name:
                         saveName.trim() ||
                         `${fixedCandidate.sheet.name} ${coordinate(fixedCandidate.row, fixedCandidate.column)}`,

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Button } from "./components";
 import { call } from "./api";
+import { createUuid } from "./uuid";
 import type { Column, LookupRule, RuleSet, SourceFile } from "./types";
 
 export default function LookupColumns({ rules, files, columns, onChange }: {
@@ -72,7 +73,7 @@ export default function LookupColumns({ rules, files, columns, onChange }: {
       }}>保存补充列</Button><Button onClick={() => setEditing(null)}>取消</Button></div>
     </div> : <Button className="full" icon={Plus} disabled={!selectedFiles.length} onClick={() => {
       const previous = rules.lookupColumns.at(-1);
-      setEditing({ id: crypto.randomUUID(), name: "", sheetName: previous?.sheetName ?? "", headerRow: previous?.headerRow ?? 1,
+      setEditing({ id: createUuid(), name: "", sheetName: previous?.sheetName ?? "", headerRow: previous?.headerRow ?? 1,
         matchKey: previous?.matchKey ?? "", lookupKey: previous?.lookupKey ?? "", valueKey: "", duplicateStrategy: previous?.duplicateStrategy ?? "error", missingStrategy: previous?.missingStrategy ?? "blank" });
     }}>添加匹配列</Button>}
   </div>;

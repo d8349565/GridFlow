@@ -1,4 +1,5 @@
 import type { RenameLookupTable, RenamePart, RenameRules } from "./types";
+import { createUuid } from "./uuid";
 
 export type TableLookup = Extract<RenamePart, { kind: "tableLookup" }>;
 export type LookupPaste = { text: string; header: boolean | null };
@@ -96,7 +97,7 @@ export function migrateRenameLookups(rules: Omit<RenameRules, "lookupTables"> & 
     if (part.kind !== "lookup") return part;
     const valueColumn = trimLookupText(part.name ?? "") || "对照信息";
     const matchColumn = valueColumn === "匹配值" ? "原值" : "匹配值";
-    const tableId = crypto.randomUUID();
+    const tableId = createUuid();
     lookupTables.push({
       id: tableId,
       name: availableLookupName(lookupTables, `${valueColumn}对照表`),

@@ -3,6 +3,7 @@ import { coordinate } from "./api";
 import { Button, Modal } from "./components";
 import { LookupPasteFields } from "./RenameLookupTables";
 import { availableLookupName, lookupColumnError, readLookupPaste, trimLookupText, type LookupPaste, type TableLookup } from "./renameTable";
+import { createUuid } from "./uuid";
 import type { RenameCell, RenameLookupTable } from "./types";
 
 export default function RenameLookupDialog({ source, sampleValue, tables, existing, slots, onSave, onClose }: {
@@ -50,7 +51,7 @@ export default function RenameLookupDialog({ source, sampleValue, tables, existi
 
   function save() {
     if (!data || !canSave) return;
-    const id = table?.id ?? crypto.randomUUID();
+    const id = table?.id ?? createUuid();
     const newTable = table ? undefined : { ...data, id, name: name.trim() };
     onSave(valueColumns.map(valueColumn => ({ kind: "tableLookup", source, tableId: id, matchColumn, valueColumn, fallback: fallback || null })), newTable);
   }

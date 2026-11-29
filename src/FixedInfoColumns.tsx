@@ -3,6 +3,7 @@ import { Plus, Trash2, MousePointer2 } from "lucide-react";
 import { Button } from "./components";
 import { call, cellDisplay } from "./api";
 import { fileEnabled } from "./summary";
+import { createUuid } from "./uuid";
 import type { DataPage, FixedCellRule, RuleSet, SourceFile } from "./types";
 
 function addressParts(value: string): { row: number; column: number } | null {
@@ -58,7 +59,7 @@ export default function FixedInfoColumns({ rules, files, groupNames, onChange, o
         const next = { ...editing, name: editing.name.trim(), sheetName: names.includes(editing.sheetName) ? editing.sheetName : editing.sheetName.trim(), address: editing.address.trim().toUpperCase() };
         onChange(rules.fixedCells.some((r) => r.id === next.id) ? rules.fixedCells.map((r) => r.id === next.id ? next : r) : [...rules.fixedCells, next]); setEditing(null);
       }}>保存信息列</Button><Button onClick={() => setEditing(null)}>取消</Button></div>
-    </div> : <Button className="full" icon={Plus} onClick={() => { revision.current++; setSpecific(false); setEditing({ id: crypto.randomUUID(), name: "", sheetName: "", address: "", targetSheets: [] }); setPreview(""); }}>新增固定信息列</Button>}
+    </div> : <Button className="full" icon={Plus} onClick={() => { revision.current++; setSpecific(false); setEditing({ id: createUuid(), name: "", sheetName: "", address: "", targetSheets: [] }); setPreview(""); }}>新增固定信息列</Button>}
     <Button className="full fixed-info-pick" icon={MousePointer2} onClick={onPick}>也可从原表中点选单元格</Button>
   </>;
 }

@@ -1,4 +1,5 @@
 import type { ColumnRule, OutputSheet, RuleSet, SourceFile, SourceSelection } from "./types";
+import { createUuid } from "./uuid";
 
 export function mergeMode(rules: RuleSet): string {
   return rules.mergeMode ?? (rules.outputSheets.length ? "legacy" : "single");
@@ -42,7 +43,7 @@ export function syncGroups(root: RuleSet, files: SourceFile[]): RuleSet {
   for (const source of root.sources.filter((s) => s.enabled)) {
     const name = names.get(source.sheetId);
     if (!name || outputs.some((o) => o.sourceSheetName === name)) continue;
-    outputs.push({ id: crypto.randomUUID(), name: uniqueOutputName(name, used), sourceSheetName: name, sheets: [],
+    outputs.push({ id: createUuid(), name: uniqueOutputName(name, used), sourceSheetName: name, sheets: [],
       rules: { ...structuredClone(root), mergeMode: "single", fileSelections: [], sources: [], outputSheets: [], fixedCells: [] } });
   }
   return { ...root, outputSheets: outputs };

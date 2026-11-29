@@ -1,5 +1,5 @@
 appname=gridflow
-version=2.3.0
+version=2.3.1
 display_name=汇格 · GridFlow
 desc=在飞牛 NAS 上汇总、拆分 Excel 和 CSV，或批量重命名 Excel 表格。
 platform=x86
