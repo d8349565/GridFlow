@@ -1,12 +1,14 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import type { AppError, Cell, RuleSet, DatasetQuery } from "./types";
+import { callFnos, downloadExport, isFnos, pickBrowserFiles, spreadsheetExtensions, type FileSelection } from "./fnos";
 
 export async function call<T>(
   command: string,
   args: Record<string, unknown> = {},
 ): Promise<T> {
   try {
+    if (isFnos) return await callFnos<T>(command, args);
     return await invoke<T>(command, args);
   } catch (error) {
     if (typeof error === "object" && error !== null && "message" in error)
@@ -24,17 +26,18 @@ export async function chooseFiles(
   configuration = false,
   multiple = true,
 ): Promise<string[]> {
+  return choosePaths({
+    directory, multiple,
+    description: configuration ? "汇总配置" : "Excel / CSV",
+    extensions: configuration ? ["json"] : spreadsheetExtensions,
+  });
+}
+export async function choosePaths(options: FileSelection): Promise<string[]> {
+  if (isFnos) return pickBrowserFiles(options);
   const result = await open({
-    multiple,
-    directory,
-    filters: directory
-      ? undefined
-      : [
-          {
-            name: configuration ? "汇总配置" : "Excel / CSV",
-            extensions: configuration ? ["json"] : ["xlsx", "xls", "csv"],
-          },
-        ],
+    multiple: options.multiple ?? true,
+    directory: options.directory,
+    filters: options.directory ? undefined : [{ name: options.description ?? "文件", extensions: options.extensions }],
   });
   return result ? (Array.isArray(result) ? result : [result]) : [];
 }
@@ -43,11 +46,17 @@ export async function savePath(
   format: string,
   directory?: string | null,
 ): Promise<string | null> {
+  if (isFnos) return name;
   const path = directory ? `${directory.replace(/[\\/]$/, "")}\\${name}` : name;
   return save({
     defaultPath: path,
     filters: [{ name: format.toUpperCase(), extensions: [format] }],
   });
+}
+export async function openExport(path: string) {
+  if (!isFnos) return call("open_path", { path, select: true });
+  if (/\/web-splits\/[^/]+$/.test(path)) return call("split_download", { directory: path });
+  downloadExport(path);
 }
 export function cellText(cell: Cell | undefined): string {
   return !cell || cell.kind === "empty" ? "" : String(cell.value);

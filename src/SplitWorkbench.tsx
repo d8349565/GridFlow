@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { ArrowDown, ArrowUp, Check, ChevronLeft, ChevronRight, Download, FileSpreadsheet, FolderOpen, Layers, Pencil, Plus, RotateCcw, Save, Scissors, Square, Trash2 } from "lucide-react";
 import { call, chooseFiles, isTauri, queryFor } from "./api";
+import { isFnos, listenForBrowserFiles, spreadsheetExtensions, uploadFiles, workbenchStorageKey } from "./fnos";
 import { Button, Grid } from "./components";
 import ExcelPreview, { rangeLabel } from "./ExcelPreview";
 import WorkflowBar from "./WorkflowBar";
@@ -117,6 +118,11 @@ export default function SplitWorkbench({ datasets, session, onSessionChange, onN
     return () => { alive = false; clearInterval(timer); };
   }, [busy, preparing]);
   useEffect(() => {
+    if (isFnos) return listenForBrowserFiles(files => {
+      if (busyRef.current) return;
+      if (files.length !== 1) { setError("每次拆分一张表，请拖入一个 Excel / CSV 文件。"); return; }
+      void uploadFiles(files, { extensions: spreadsheetExtensions }).then(([path]) => importPath(path)).catch(e => setError(textError(e)));
+    });
     if (!isTauri()) return;
     let disposed = false, unlisten: (() => void) | undefined;
     void getCurrentWebviewWindow().onDragDropEvent(e => {
@@ -192,12 +198,12 @@ export default function SplitWorkbench({ datasets, session, onSessionChange, onN
     if (draft.query) patch({ query: { ...draft.query, offset: 0, filters: draft.query.filters.map((f, n) => n === i ? { ...f, ...patchFilter } : f) }, edits: {} });
   }
   function saveRecipe() {
-    try { localStorage.setItem(recipeKey, JSON.stringify({ field: draft.field, columns: draft.columns, naming: draft.naming, separator: draft.separator, format: draft.format })); setInfo("拆分字段、导出列和命名规则已保存，可在其他表格中套用。"); }
+    try { localStorage.setItem(workbenchStorageKey(recipeKey), JSON.stringify({ field: draft.field, columns: draft.columns, naming: draft.naming, separator: draft.separator, format: draft.format })); setInfo("拆分字段、导出列和命名规则已保存，可在其他表格中套用。"); }
     catch (e) { setError(`规则未能保存：${textError(e)}`); }
   }
   function applyRecipe() {
     try {
-      const recipe = JSON.parse(localStorage.getItem(recipeKey) ?? "null");
+      const recipe = JSON.parse(localStorage.getItem(workbenchStorageKey(recipeKey)) ?? "null");
       if (!recipe) { setInfo("还没有保存的拆分规则。设置好后点击“保存规则”。"); return; }
       if (!Array.isArray(recipe.naming) || !recipe.naming.length || recipe.naming.length > 64 || !recipe.naming.every(isNamingPart)
         || typeof recipe.separator !== "string" || !["xlsx", "csv"].includes(recipe.format) || !Array.isArray(recipe.columns)) throw new Error("保存的规则无法识别，请重新保存");
@@ -215,7 +221,7 @@ export default function SplitWorkbench({ datasets, session, onSessionChange, onN
       const count = next.groups.filter(g => g.state === "saved").length;
       const failed = next.groups.filter(g => g.state === "failed").length;
       const stopped = next.groups.filter(g => g.selected && g.state === "cancelled").length;
-      setInfo(`已保存 ${count} 个文件${failed ? `，${failed} 个失败` : ""}${stopped ? `，${stopped} 个未完成` : ""}。${failed || stopped ? "可查看清单并重试未完成项。" : "可打开文件夹查看结果。"}`);
+      setInfo(`已保存 ${count} 个文件${failed ? `，${failed} 个失败` : ""}${stopped ? `，${stopped} 个未完成` : ""}。${failed || stopped ? "可查看清单并重试未完成项。" : isFnos ? "可将结果下载为 ZIP。" : "可打开文件夹查看结果。"}`);
     });
   }
   async function stop() {
@@ -246,7 +252,7 @@ export default function SplitWorkbench({ datasets, session, onSessionChange, onN
       <Button primary icon={Check} disabled={!planReady || !selected.length || !!problems.length} onClick={() => patch({ step: 2 })}>下一步：核对并导出{selected.length ? `（${selected.length}）` : ""}</Button> :
       <><Button className="quiet" onClick={() => patch({ step: 1 })}>返回修改</Button><Button primary icon={Download} disabled={!canExport} onClick={() => void exportFiles()}>{completed ? `重试未完成项（${unfinished.length}）` : `导出所选文件（${selected.length}）`}</Button></>} />
     {(error || info || plan?.note) && <div className={`split-notice ${error ? "error" : ""}`} role={error ? "alert" : "status"}><span>{error || info || plan?.note}</span>{!locked && !preparing && draft.field && (error || !planReady) && <Button className="quiet" onClick={() => { setInfo(""); setReload(v => v + 1); }}>重新核对</Button>}</div>}
-    {(locked || preparing) && <div className="split-progress" role="status"><span>{progress?.busy ? progress.phase : "正在核对拆分结果"}{progress?.current ? ` · ${progress.current}` : ""}</span>{!!progress?.total && <><progress value={progress.done} max={progress.total} aria-label="拆分处理进度" /><span>{progress.done} / {progress.total}</span></>}</div>}
+    {(locked || preparing) && <div className="split-progress" role="status"><span>{progress?.busy ? progress.phase : busy || "正在核对拆分结果"}{progress?.current ? ` · ${progress.current}` : ""}</span>{!!progress?.total && <><progress value={progress.done} max={progress.total} aria-label="拆分处理进度" /><span>{progress.done} / {progress.total}</span></>}</div>}
     <div className={`split-workspace ${draft.step === 0 ? "split-choosing" : ""}`}>
       <aside className="split-settings" aria-label={draft.step === 0 ? "选择数据来源" : draft.step === 1 ? "拆分和命名设置" : "导出设置"}>
         {draft.step === 0 ? <>
@@ -270,8 +276,14 @@ export default function SplitWorkbench({ datasets, session, onSessionChange, onN
           </div>
         </> : <>
           <div className="split-section"><h2>核对并导出</h2><p>{draft.dataset?.name}</p><p>按“{columns.find(c => c.key === draft.field)?.name}”拆分</p><small>已选 {selected.length} 个文件 · {plan?.selectedRows.toLocaleString() ?? 0} 行 · {draft.columns.length} 列</small><Button className="quiet" icon={Pencil} disabled={locked} onClick={() => patch({ step: 1 })}>修改筛选或命名规则</Button></div>
-          <div className="split-section"><h3>保存位置</h3><Button icon={FolderOpen} disabled={locked} onClick={() => void (async () => { try { const dirs = await chooseFiles(true, false, false); if (dirs[0]) patch({ output: { ...draft.output, directory: dirs[0] } }); } catch (e) { setError(textError(e)); } })()}>{draft.output.directory ? "更换保存文件夹" : "选择保存文件夹"}</Button>{draft.output.directory && <p className="split-path">{displayPath(draft.output.directory)}</p>}<label className="check-label"><input type="checkbox" checked={draft.output.newFolder} disabled={locked} onChange={e => patch({ output: { ...draft.output, newFolder: e.target.checked } })} />为本次拆分新建子文件夹</label>{draft.output.newFolder && <label>子文件夹名称<input aria-label="子文件夹名称" value={draft.output.folderName} disabled={locked} onChange={e => patch({ output: { ...draft.output, folderName: e.target.value } })} /></label>}{plan?.directory && <><small>最终保存位置</small><p className="split-path">{displayPath(plan.directory)}</p></>}<small>同名文件自动编号，最终名称以右侧清单为准。</small></div>
-          {completed && <div className="split-section"><h3>处理结果</h3><p>已保存 {saved.length} 个 · 未完成 {unfinished.length} 个</p>{!!saved.length && <Button icon={FolderOpen} disabled={locked} onClick={() => void call("open_path", { path: plan?.directory, select: false }).catch(e => setError(textError(e)))}>打开文件夹</Button>}</div>}
+          {isFnos ? <div className="split-section"><h3>保存方式</h3><p>结果保存在 NAS，导出后可打包下载。</p></div> :
+            <div className="split-section"><h3>保存位置</h3><Button icon={FolderOpen} disabled={locked} onClick={() => void (async () => { try { const dirs = await chooseFiles(true, false, false); if (dirs[0]) patch({ output: { ...draft.output, directory: dirs[0] } }); } catch (e) { setError(textError(e)); } })()}>{draft.output.directory ? "更换保存文件夹" : "选择保存文件夹"}</Button>{draft.output.directory && <p className="split-path">{displayPath(draft.output.directory)}</p>}<label className="check-label"><input type="checkbox" checked={draft.output.newFolder} disabled={locked} onChange={e => patch({ output: { ...draft.output, newFolder: e.target.checked } })} />为本次拆分新建子文件夹</label>{draft.output.newFolder && <label>子文件夹名称<input aria-label="子文件夹名称" value={draft.output.folderName} disabled={locked} onChange={e => patch({ output: { ...draft.output, folderName: e.target.value } })} /></label>}{plan?.directory && <><small>最终保存位置</small><p className="split-path">{displayPath(plan.directory)}</p></>}<small>同名文件自动编号，最终名称以右侧清单为准。</small></div>}
+          {completed && <div className="split-section">
+            <h3>处理结果</h3><p>已保存 {saved.length} 个 · 未完成 {unfinished.length} 个</p>
+            {!!saved.length && (isFnos
+              ? <Button icon={Download} disabled={locked} onClick={() => void run("正在打包结果", async () => { await call("split_download", { directory: plan?.directory }); setInfo("浏览器已开始下载拆分结果。"); })}>下载 ZIP</Button>
+              : <Button icon={FolderOpen} disabled={locked} onClick={() => void call("open_path", { path: plan?.directory, select: false }).catch(e => setError(textError(e)))}>打开文件夹</Button>)}
+          </div>}
         </>}
       </aside>
       <main className="split-main">

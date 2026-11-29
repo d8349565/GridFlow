@@ -1158,7 +1158,7 @@ SPU-201,精品挂耳咖啡包,咖啡周边,220,68,14960,2
         transient.insert(dataset.id.clone(), dataset.clone());
         Ok(dataset)
     }
-    pub(crate) fn dataset(&self, dataset_id: &str) -> Result<Dataset> {
+    pub fn dataset(&self, dataset_id: &str) -> Result<Dataset> {
         self.guard()?;
         if let Some(ds) = self.transient.lock().unwrap().get(dataset_id).cloned() {
             return Ok(ds);
@@ -1771,7 +1771,7 @@ SPU-201,精品挂耳咖啡包,咖啡周边,220,68,14960,2
         }
         Ok(size(&self.root)?)
     }
-    pub(crate) fn record_export(&self, dataset_id: &str, path: &Path) -> Result<()> {
+    pub fn record_export(&self, dataset_id: &str, path: &Path) -> Result<()> {
         let mut ws = self.workspace.lock().unwrap();
         if let Some(ds) = ws.datasets.iter_mut().find(|d| d.id == dataset_id) {
             ds.exports.push(path.to_string_lossy().into());

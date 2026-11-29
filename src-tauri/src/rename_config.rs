@@ -30,7 +30,7 @@ pub fn presets(core:&Engine) -> Result<Vec<RenamePresetSummary>> {
 pub fn save_preset(core:&Engine, preset_id:Option<String>, name:&str, rules:&RenameRules) -> Result<RenamePresetSummary> {
     let name=name.trim();
     if name.is_empty() || name.chars().count()>80 || name.chars().any(char::is_control) { return Err(AppError::new("CONFIG","请填写 1～80 个字符的配置名称")); }
-    let encrypted=local_protection(&serialize(rules)?,false)?;
+    let encrypted=local_protection(&core.root,&serialize(rules)?,false)?;
     let conn=preset_connection(core)?;
     if let Some(value)=&preset_id {
         let found:Option<String>=conn.query_row("SELECT id FROM rename_presets WHERE id=?",[value],|r|r.get(0)).optional()?;
@@ -47,7 +47,7 @@ pub fn load_preset(core:&Engine,preset_id:&str) -> Result<RenamePreset> {
     let conn=preset_connection(core)?;
     let record:Option<(String,String,Vec<u8>)>=conn.query_row("SELECT name,updated_at,encrypted FROM rename_presets WHERE id=?",[preset_id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?;
     let (name,updated_at,encrypted)=record.ok_or_else(||AppError::new("CONFIG","本机配置不存在，请刷新列表后重试"))?;
-    let plain=Zeroizing::new(local_protection(&encrypted,true)?);
+    let plain=Zeroizing::new(local_protection(&core.root,&encrypted,true)?);
     Ok(RenamePreset {summary:RenamePresetSummary {id:preset_id.into(),name,updated_at},rules:parse(&plain)?})
 }
 pub fn import_preset(core:&Engine,path:&Path,password:&str) -> Result<RenamePreset> {
@@ -130,7 +130,7 @@ pub fn load(path: &Path, password: &str) -> Result<RenameRules> {
     parse(&plain)
 }
 pub fn save_draft(root: &Path, rules: &RenameRules) -> Result<()> {
-    let plain=serialize(rules)?; let encrypted=local_protection(&plain,false)?;
+    let plain=serialize(rules)?; let encrypted=local_protection(root,&plain,false)?;
     let mut bytes=DRAFT_MAGIC.to_vec(); bytes.extend_from_slice(&encrypted);
     atomic_write(&root.join(DRAFT_NAME),&bytes)
 }
@@ -139,12 +139,12 @@ pub fn load_draft(root: &Path) -> Result<Option<RenameRules>> {
     if !path.try_exists()? { return Ok(None); }
     let bytes=read_limited(&path)?;
     if !bytes.starts_with(DRAFT_MAGIC) { return Err(AppError::new("CONFIG","本机加密草稿格式异常，请加载已保存的命名配置")); }
-    let plain=Zeroizing::new(local_protection(&bytes[8..],true)?);
+    let plain=Zeroizing::new(local_protection(root,&bytes[8..],true)?);
     parse(&plain).map(Some)
 }
 
 #[cfg(windows)]
-fn local_protection(bytes: &[u8], decrypt: bool) -> Result<Vec<u8>> {
+fn local_protection(_root: &Path, bytes: &[u8], decrypt: bool) -> Result<Vec<u8>> {
     use std::{ffi::c_void, ptr};
     #[repr(C)] struct Blob { len:u32, data:*mut u8 }
     #[link(name="crypt32")]
@@ -164,5 +164,37 @@ fn local_protection(bytes: &[u8], decrypt: bool) -> Result<Vec<u8>> {
     let value=unsafe { let value=std::slice::from_raw_parts(output.data,output.len as usize).to_vec(); ptr::write_bytes(output.data,0,output.len as usize); LocalFree(output.data.cast()); value };
     Ok(value)
 }
-#[cfg(not(windows))]
-fn local_protection(_: &[u8], _: bool) -> Result<Vec<u8>> { Err(AppError::new("CONFIG","当前系统不支持本机加密草稿，请使用密码配置文件")) }
+#[cfg(all(unix, feature = "fnos"))]
+fn local_protection(root: &Path, bytes: &[u8], decrypt: bool) -> Result<Vec<u8>> {
+    const DOMAIN: &[u8] = b"GridFlow fnOS private rename configuration";
+    let key_path = root.join(".rename-key");
+    if !decrypt && !key_path.try_exists()? {
+        let mut key = Zeroizing::new([0u8; 32]);
+        OsRng.try_fill_bytes(key.as_mut()).map_err(|_| AppError::new("CONFIG", "无法生成命名配置密钥"))?;
+        let mut temporary = tempfile::NamedTempFile::new_in(root)?;
+        temporary.write_all(key.as_ref())?;
+        temporary.as_file().sync_all()?;
+        match temporary.persist_noclobber(&key_path) {
+            Ok(_) => {},
+            Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => {},
+            Err(e) => return Err(e.error.into()),
+        }
+    }
+    let key = Zeroizing::new(fs::read(&key_path).map_err(|_| AppError::new("CONFIG", "工作区命名配置密钥不可用"))?);
+    let cipher = Aes256Gcm::new_from_slice(&key).map_err(|_| AppError::new("CONFIG", "工作区命名配置密钥异常"))?;
+    if decrypt {
+        if bytes.len() < 12 + 16 {
+            return Err(AppError::new("CONFIG", "命名配置内容不完整"));
+        }
+        return cipher.decrypt(Nonce::from_slice(&bytes[..12]), Payload { msg: &bytes[12..], aad: DOMAIN })
+            .map_err(|_| AppError::new("CONFIG", "无法解密工作区命名配置"));
+    }
+    let mut nonce = [0u8; 12];
+    OsRng.try_fill_bytes(&mut nonce).map_err(|_| AppError::new("CONFIG", "无法生成配置加密参数"))?;
+    let encrypted = cipher.encrypt(Nonce::from_slice(&nonce), Payload { msg: bytes, aad: DOMAIN })
+        .map_err(|_| AppError::new("CONFIG", "无法加密工作区命名配置"))?;
+    Ok([nonce.as_slice(), &encrypted].concat())
+}
+
+#[cfg(all(not(windows), not(all(unix, feature = "fnos"))))]
+fn local_protection(_: &Path, _: &[u8], _: bool) -> Result<Vec<u8>> { Err(AppError::new("CONFIG","当前系统不支持本机加密草稿，请使用密码配置文件")) }

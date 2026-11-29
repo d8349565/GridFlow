@@ -2220,3 +2220,20 @@ small,
 .config-check-summary { display: flex; flex-wrap: wrap; gap: 12px; margin: 12px 0; font-size: 12px; }
 .config-check-grid { height: min(52vh, 460px); min-height: 220px; }
 .config-check-grid > .data-grid { height: 100%; }
+
+.fnos-upload-status {
+  position: fixed;
+  inset: auto 24px 24px auto;
+  z-index: 2000;
+  display: grid;
+  gap: 8px;
+  min-width: 220px;
+  padding: 12px 16px;
+  border: 1px solid #ccd7e9;
+  border-radius: 8px;
+  background: #fff;
+  color: #24354f;
+  box-shadow: 0 6px 20px #182d481c;
+  font-size: 13px;
+}
+.fnos-upload-status progress { width: 100%; }

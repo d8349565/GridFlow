@@ -1,0 +1,70 @@
+#!/bin/bash
+set -u
+
+target=${TRIM_APPDEST:?}
+run=${TRIM_PKGVAR:?}
+binary="$target/server/gridflow-fnos"
+socket="$target/app.sock"
+pid_file="$run/gridflow.pid"
+log_file="$run/gridflow.log"
+
+read_pid() {
+    pid=
+    [[ -r "$pid_file" ]] || return 1
+    read -r pid < "$pid_file" || return 1
+    [[ "$pid" =~ ^[1-9][0-9]*$ && "/proc/$pid/exe" -ef "$binary" ]] && kill -0 "$pid" 2>/dev/null
+}
+
+running() { read_pid && [[ -S "$socket" ]]; }
+
+fail() {
+    printf '%s\n' "$1" >&2
+    if [[ -n "${TRIM_TEMP_LOGFILE:-}" ]]; then
+        printf '%s\n' "$1" > "$TRIM_TEMP_LOGFILE"
+    fi
+    return 1
+}
+
+start() {
+    running && return 0
+    [[ -x "$binary" ]] || { fail '无法执行汇格程序，请检查应用包与设备架构是否匹配。'; return 1; }
+    if ! read_pid; then
+        if [[ -S "$socket" ]]; then rm -f -- "$socket" || return 1; fi
+        (
+            trap '' HUP
+            export LD_LIBRARY_PATH="$target/lib"
+            exec "$binary"
+        ) </dev/null >> "$log_file" 2>&1 9>&- &
+        printf '%s\n' "$!" > "$pid_file" || return 1
+    fi
+    for ((attempt=0; attempt<5; attempt++)); do
+        running && return 0
+        sleep 1
+    done
+    fail '汇格未能启动，请检查应用日志和存储空间。'
+}
+
+stop() {
+    if read_pid; then
+        kill -TERM "$pid" 2>/dev/null || return 1
+        for ((attempt=0; attempt<10; attempt++)); do
+            read_pid || break
+            sleep 1
+        done
+        if read_pid; then kill -KILL "$pid" 2>/dev/null || return 1; fi
+    fi
+    if [[ -S "$socket" ]]; then rm -f -- "$socket" || return 1; fi
+    rm -f -- "$pid_file"
+}
+
+umask 077
+case "${1:-}" in
+    start|stop)
+        mkdir -p -- "$run" || exit 1
+        exec 9> "$run/gridflow.lock" || exit 1
+        flock -w 15 9 || { fail '汇格正在启动或停止，请稍后重试。'; exit 1; }
+        "$1"
+        ;;
+    status) if running; then exit 0; else exit 3; fi ;;
+    *) exit 1 ;;
+esac

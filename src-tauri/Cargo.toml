@@ -12,6 +12,7 @@ crate-type = ["lib"]
 default = ["desktop"]
 desktop = ["dep:tauri", "dep:tauri-plugin-dialog", "dep:tauri-plugin-single-instance"]
 custom-protocol = ["desktop", "tauri/custom-protocol"]
+fnos = ["dep:axum", "dep:percent-encoding", "dep:tempfile", "dep:tokio", "dep:tokio-util", "dep:tower-http"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -39,6 +40,12 @@ aes-gcm = { version = "0.10.3", features = ["std", "zeroize"] }
 zeroize = "1"
 rand_core = { version = "0.6", features = ["getrandom"] }
 sysinfo = "0.37"
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "multipart", "tokio"], optional = true }
+percent-encoding = { version = "2", optional = true }
+tempfile = { version = "3", optional = true }
+tokio = { version = "1", features = ["fs", "macros", "net", "rt-multi-thread", "signal"], optional = true }
+tokio-util = { version = "0.7", features = ["io"], optional = true }
+tower-http = { version = "0.6", features = ["fs"], optional = true }
 
 [dev-dependencies]
 tempfile = "3"
@@ -54,3 +61,8 @@ path = "src/bin/generate_types.rs"
 [[bin]]
 name = "benchmark"
 path = "src/bin/benchmark.rs"
+
+[[bin]]
+name = "gridflow-fnos"
+path = "src/bin/fnos/main.rs"
+required-features = ["fnos"]

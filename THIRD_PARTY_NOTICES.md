@@ -5,6 +5,7 @@
 | Component | License | Source |
 |---|---|---|
 | Tauri / Rust crates | MIT or Apache-2.0 (per crate) | https://github.com/tauri-apps/tauri |
+| Axum / Tokio / Tower HTTP | MIT | https://github.com/tokio-rs |
 | React | MIT | https://github.com/facebook/react |
 | AG Grid Community | MIT | https://github.com/ag-grid/ag-grid |
 | Apache ECharts | Apache-2.0 | https://github.com/apache/echarts |

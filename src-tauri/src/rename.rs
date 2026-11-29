@@ -217,8 +217,11 @@ fn safe_name(stem: &str, extension: &str) -> Result<(String, bool)> {
     let base = clean.split('.').next().unwrap_or("").trim_end().to_uppercase();
     if ["CON", "PRN", "AUX", "NUL", "CLOCK$"].contains(&base.as_str()) || (base.starts_with("COM") || base.starts_with("LPT")) && matches!(&base[3..], "1"|"2"|"3"|"4"|"5"|"6"|"7"|"8"|"9"|"¹"|"²"|"³") { return Err(AppError::new("NAME", "文件名是 Windows 保留名称，请添加前缀")); }
     let name = format!("{clean}.{extension}");
-    if name.encode_utf16().count() > 240 { return Err(AppError::new("NAME", "文件名过长，请减少命名内容")); }
+    if filename_too_long(&name) { return Err(AppError::new("NAME", "文件名过长，请减少命名内容")); }
     Ok((name, clean != stem))
+}
+fn filename_too_long(name: &str) -> bool {
+    if cfg!(windows) { name.encode_utf16().count() > 240 } else { name.len() > 255 }
 }
 type LookupRows<'a> = HashMap<&'a str, &'a [String]>;
 
@@ -363,7 +366,7 @@ fn row_for(file: &RenameFile, rules: &RenameRules, lookups: &[Option<LookupIndex
     let mut row = RenameRow { id: file.id.clone(), path: file.path.clone(), original_name: file.name.clone(), new_name, values, checks, has_mismatch: !labels.is_empty(), target_path:None, state: "ready".into(), message: if cleaned { "文件名中的非法字符已替换，结尾空格/句点已去除".into() } else { String::new() } };
     let target=output.directory.as_ref().map(|dir|Path::new(dir).join(&row.new_name)).unwrap_or_else(||Path::new(&file.path).with_file_name(&row.new_name));
     if output.mode != RenameOutputMode::Original {row.target_path=Some(target.to_string_lossy().into());}
-    if target.to_string_lossy().encode_utf16().count() >= 260 { row.state = "skipped".into(); row.message = "完整路径过长，请缩短文件名或移动至较短路径".into(); }
+    if cfg!(windows) && target.to_string_lossy().encode_utf16().count() >= 260 { row.state = "skipped".into(); row.message = "完整路径过长，请缩短文件名或移动至较短路径".into(); }
     else if path_key(&target)==path_key(Path::new(&file.path)) { row.state = "unchanged".into(); row.message = "已在目标位置且名称未变化".into(); }
     else if (output.mode == RenameOutputMode::Original || !output.number_conflicts) && target.try_exists()? { row.state = "skipped".into(); row.message = "目标名称已存在，保留原文件".into(); }
     Ok(row)
@@ -403,7 +406,7 @@ impl RenameService {
     fn file(&self, file_id: &str) -> Result<RenameFile> { self.files.lock().unwrap().iter().find(|f| f.id == file_id).cloned().ok_or_else(|| AppError::new("FILE", "文件已移出清单，请重新添加")) }
     pub fn scan(&self, paths: Vec<String>, recursive: bool) -> Result<RenameScan> {
         let _job = self.begin("扫描文件", 0)?;
-        let existing: HashMap<String, String> = self.files.lock().unwrap().iter().map(|f| (f.path.to_lowercase(), f.id.clone())).collect();
+        let existing: HashMap<String, String> = self.files.lock().unwrap().iter().map(|f| (path_key(Path::new(&f.path)), f.id.clone())).collect();
         let mut files = Vec::new(); let mut warnings = Vec::new(); let mut seen = HashSet::new(); let mut directories = HashSet::new();
         let mut pending: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
         while let Some(path) = pending.pop() {
@@ -411,7 +414,7 @@ impl RenameService {
             let meta = match fs::symlink_metadata(&path) { Ok(v) => v, Err(e) => { warnings.push(format!("{}：{e}", path.display())); continue; } };
             if meta.file_type().is_symlink() { continue; }
             if meta.is_dir() {
-                let directory = fs::canonicalize(&path).unwrap_or_else(|_| path.clone()).to_string_lossy().to_lowercase();
+                let directory = path_key(&fs::canonicalize(&path).unwrap_or_else(|_| path.clone()));
                 if !directories.insert(directory) { continue; }
                 match fs::read_dir(&path) {
                     Ok(entries) => for entry in entries { match entry { Ok(e) => if recursive || !e.path().is_dir() { pending.push(e.path()); }, Err(e) => warnings.push(e.to_string()) } },
@@ -419,7 +422,7 @@ impl RenameService {
                 }
             } else if meta.is_file() && path.extension().and_then(|v| v.to_str()).is_some_and(|v| v.eq_ignore_ascii_case("xlsx") || v.eq_ignore_ascii_case("xls")) && !path.file_name().unwrap_or_default().to_string_lossy().starts_with("~$") {
                 let path = match fs::canonicalize(&path) { Ok(p) => p, Err(e) => { warnings.push(e.to_string()); continue; } };
-                let key = path.to_string_lossy().to_lowercase();
+                let key = path_key(&path);
                 if seen.insert(key.clone()) { files.push(RenameFile { id: existing.get(&key).cloned().unwrap_or_else(id), name: path.file_name().unwrap_or_default().to_string_lossy().into(), path: path.to_string_lossy().into() }); }
                 if files.len() > 10000 { return Err(AppError::new("LIMIT", "一次最多处理 10000 个文件，请分批添加")); }
             }
@@ -609,7 +612,10 @@ impl RenameService {
         file.write_all(&bytes)?; file.sync_all()?; Ok(path.to_string_lossy().into())
     }
 }
-fn path_key(path:&Path)->String {path.to_string_lossy().to_lowercase()}
+fn path_key(path: &Path) -> String {
+    let path = path.to_string_lossy();
+    if cfg!(windows) { path.to_lowercase() } else { path.into_owned() }
+}
 fn target_path(row:&RenameRow)->PathBuf {row.target_path.as_ref().map(PathBuf::from).unwrap_or_else(||Path::new(&row.path).with_file_name(&row.new_name))}
 fn target_key(row: &RenameRow) -> String {path_key(&target_path(row))}
 fn normalize_output(mut output:RenameOutput)->Result<RenameOutput> {
@@ -636,7 +642,7 @@ fn number_targets(rows:&mut [RenameRow],output:&RenameOutput)->Result<()> {
             row.message="目标重名，已自动编号".into();
         }
         let target=directory.join(&row.new_name);
-        if row.new_name.encode_utf16().count()>240 || target.to_string_lossy().encode_utf16().count()>250 {
+        if filename_too_long(&row.new_name) || (cfg!(windows) && target.to_string_lossy().encode_utf16().count()>250) {
             row.state="skipped".into();row.message="集中后的路径过长，请缩短文件名或选择更短的目标路径".into();continue;
         }
         used.insert(row.new_name.to_lowercase());row.target_path=Some(target.to_string_lossy().into());

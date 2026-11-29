@@ -12,6 +12,8 @@
 
 ## 下载与使用 (Installation)
 
+飞牛 NAS 用户可使用本分支的原生 FPK。参见[飞牛版安装与构建](docs/fnos.md)。
+
 最新免安装便携版可直接从 GitHub Releases 获取：  
 👉 **下载地址**：[https://github.com/d8349565/GridFlow/releases](https://github.com/d8349565/GridFlow/releases)
 

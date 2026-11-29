@@ -1,0 +1,15 @@
+{
+  ".url": {
+    "gridflow.Application": {
+      "title": "汇格 · GridFlow",
+      "icon": "images/icon_{0}.png",
+      "type": "iframe",
+      "protocol": "",
+      "gatewayPrefix": "/app/gridflow",
+      "gatewaySocket": "app.sock",
+      "url": "/app/gridflow/",
+      "allUsers": true,
+      "control": { "accessPerm": "editable" }
+    }
+  }
+}

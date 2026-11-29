@@ -78,6 +78,7 @@ import {
   call,
   chooseFiles,
   savePath,
+  openExport,
   cellText,
   cellDisplay,
   bytes,
@@ -86,6 +87,7 @@ import {
   coordinate,
   isTauri,
 } from "./api";
+import { isFnos, listenForBrowserFiles, spreadsheetExtensions, uploadFiles } from "./fnos";
 import type {
   Workspace,
   RuleSet,
@@ -685,6 +687,10 @@ export default function App() {
     };
   }, [ws?.locked, ws?.datasets.length, !!running, busy === "导入文件"]);
   useEffect(() => {
+    if (isFnos) return listenForBrowserFiles(files => {
+      if (toolRef.current !== "summary" || busyRef.current || latestLocked.current || !ready.current) return;
+      void uploadFiles(files, { extensions: spreadsheetExtensions }).then(paths => importPaths(paths)).catch(error);
+    });
     if (!isTauri()) return;
     let stop: (() => void) | undefined;
     let disposed = false;
@@ -728,12 +734,14 @@ export default function App() {
     return () => document.removeEventListener("keydown", key);
   }, [allRules, selectedSheets]);
   async function importChoose(directory = false, append = true) {
-    const paths = await chooseFiles(directory);
-    if (directory && paths.length) {
-      setFolderPaths(paths); setCheckedFolders(paths); setModal("folders");
-      return;
-    }
-    if (paths.length) await importPaths(paths, append);
+    try {
+      const paths = await chooseFiles(directory);
+      if (directory && paths.length) {
+        setFolderPaths(paths); setCheckedFolders(paths); setModal("folders");
+        return;
+      }
+      if (paths.length) await importPaths(paths, append);
+    } catch (e) { error(e); }
   }
   function applyFirstFileToMatchingSheets() {
     if (busyRef.current || mode !== "single" || !firstFile) return;
@@ -1034,6 +1042,10 @@ export default function App() {
     if (merge) void generate(editConfiguration(allRules, files, activeOutput, () => next));
   }
   function showSavedExport(path: string, message: string) {
+    if (isFnos) {
+      setNotice({ message: `${message} 浏览器已开始下载。`, error: false });
+      return;
+    }
     setNotice({ message, error: false });
     setSavedExport({ path, message, returnTo: modal });
     setModal("export-saved");
@@ -1147,6 +1159,12 @@ export default function App() {
   async function batchExport(zip = false) {
     await action("批量导出", async () => {
       if (!selectedResults.length) return;
+      if (isFnos) {
+        const paths = await call<string[]>("export_batch", { ids: selectedResults, format: exportFormat });
+        await refresh();
+        showSavedExport(paths.at(-1)!, `已将 ${paths.length - 1} 个结果打包。`);
+        return;
+      }
       const dirs = await chooseFiles(true, false, false);
       if (!dirs.length) return;
       const zipPath = zip
@@ -2310,7 +2328,7 @@ export default function App() {
             }}>继续添加文件夹</Button><Button onClick={() => setCheckedFolders(folderPaths)}>全选</Button><Button onClick={() => setCheckedFolders([])}>取消全选</Button></div>
             <div className="folder-selection">{folderPaths.map((path) => <label key={path} title={path}>
               <input type="checkbox" checked={checkedFolders.includes(path)} onChange={(e) => setCheckedFolders((old) => e.target.checked ? [...old, path] : old.filter((p) => p !== path))} />
-              <span>{path}</span>
+              <span>{isFnos ? path.split("/").at(-1) : path}</span>
             </label>)}</div>
             {noticeBox}
           </div>
@@ -2687,18 +2705,18 @@ export default function App() {
                 <option value="xlsx">Excel</option>
                 <option value="csv">CSV</option>
               </select>
-              <Button
+              {!isFnos && <Button
                 icon={Download}
                 disabled={!selectedResults.length || !!busy}
                 onClick={() => void batchExport()}
               >
                 保存到文件夹
-              </Button>
+              </Button>}
               <Button
                 disabled={!selectedResults.length || !!busy}
                 onClick={() => void batchExport(true)}
               >
-                ZIP 合集
+                {isFnos ? "下载 ZIP 合集" : "ZIP 合集"}
               </Button>
               <Button icon={Layers} disabled={!selectedResults.length || !!busy} loading={busy === "导出多表 Excel"} onClick={() => void exportWorkbook(selectedResults)}>保存为一个多 Sheet Excel</Button>
               <Button
@@ -2745,14 +2763,9 @@ export default function App() {
                   </button>
                   {ds.exports.at(-1) && (
                     <Button
-                      icon={FolderOpen}
-                      aria-label={`打开 ${ds.name} 所在目录`}
-                      onClick={() =>
-                        void call("open_path", {
-                          path: ds.exports.at(-1),
-                          select: true,
-                        }).catch(error)
-                      }
+                      icon={isFnos ? Download : FolderOpen}
+                      aria-label={isFnos ? `下载 ${ds.name} 的上次导出` : `打开 ${ds.name} 所在目录`}
+                      onClick={() => void openExport(ds.exports.at(-1)!).catch(error)}
                     />
                   )}
                 </div>
@@ -2952,7 +2965,7 @@ export default function App() {
                       当前占用 <b>{bytes(disk)}</b> · 保留到手动清理
                     </span>
                   </div>
-                  <div className="settings-path-box">
+                  {isFnos ? <p className="muted">工作台保存在 NAS，使用当前飞牛账号可继续处理。</p> : <div className="settings-path-box">
                     <code>{ws?.dataDirectory}</code>
                     <div className="path-actions">
                       <Button
@@ -2980,7 +2993,7 @@ export default function App() {
                         打开目录
                       </Button>
                     </div>
-                  </div>
+                  </div>}
                   <div className="settings-card-actions">
                     <Button icon={History} onClick={() => setModal("activity")}>
                       查看操作记录
@@ -3167,6 +3180,7 @@ export default function App() {
                       rel="noopener noreferrer"
                       title="打开 GitHub 仓库"
                       onClick={(e) => {
+                        if (isFnos) return;
                         e.preventDefault();
                         void call("open_path", {
                           path: "https://github.com/d8349565/GridFlow",

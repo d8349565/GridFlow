@@ -393,7 +393,7 @@ fn xlsx_error(e: rust_xlsxwriter::XlsxError) -> AppError {
     AppError::new("EXPORT", e.to_string())
 }
 fn safe_name(s: &str) -> String {
-    s.chars()
+    let mut name: String = s.chars()
         .map(|c| {
             if "<>:\"/\\|?*".contains(c) || c.is_control() {
                 '_'
@@ -401,7 +401,11 @@ fn safe_name(s: &str) -> String {
                 c
             }
         })
-        .collect()
+        .collect();
+    if !cfg!(windows) && name.len() > 240 {
+        name.truncate(name.floor_char_boundary(240));
+    }
+    name
 }
 pub(crate) fn temporary(path: &Path) -> Result<PathBuf> {
     let parent = path

@@ -339,7 +339,7 @@ impl SplitService {
             let mut suffix = 2;
             while selected && used.contains(&candidate.to_lowercase()) {
                 let tail = format!(" ({suffix})");
-                candidate = format!("{}{}.{}", truncate_utf16(&base, budget.saturating_sub(tail.encode_utf16().count())), tail, request.format);
+                candidate = format!("{}{}.{}", truncate_filename(&base, budget.saturating_sub(tail.len())), tail, request.format);
                 suffix += 1;
             }
             if selected { used.insert(candidate.to_lowercase()); }
@@ -436,9 +436,9 @@ fn discard_import(conn: &Connection, old: Imported) {
     for sheet in old.file.sheets { let _ = conn.execute_batch(&format!("DROP TABLE IF EXISTS split_raw_{}", sheet.id)); }
     let _ = std::fs::remove_file(old.file.stored_path);
 }
-fn truncate_utf16(text: &str, max: usize) -> String {
+fn truncate_filename(text: &str, max: usize) -> String {
     let mut size = 0;
-    text.chars().take_while(|c| { size += c.len_utf16(); size <= max }).collect()
+    text.chars().take_while(|c| { size += if cfg!(windows) { c.len_utf16() } else { c.len_utf8() }; size <= max }).collect()
 }
 fn safe_stem(name: &str, budget: usize) -> (String, bool) {
     let mut stem = name.trim().to_string();
@@ -449,11 +449,12 @@ fn safe_stem(name: &str, budget: usize) -> (String, bool) {
     let device = stem.split('.').next().unwrap_or("").trim_end_matches(' ').to_uppercase();
     if ["CON", "PRN", "AUX", "NUL", "CLOCK$", "CONIN$", "CONOUT$"].contains(&device.as_str())
         || ["COM", "LPT"].iter().any(|prefix| device.strip_prefix(prefix).is_some_and(|tail| tail.chars().count() == 1 && "123456789¹²³".contains(tail))) { stem.insert(0, '_'); }
-    stem = truncate_utf16(&stem, budget).trim_end_matches([' ', '.']).to_string();
+    stem = truncate_filename(&stem, budget).trim_end_matches([' ', '.']).to_string();
     let changed = stem != name;
     (stem, changed)
 }
 fn filename_budget(directory: Option<&Path>, extension: &str) -> Result<usize> {
+    if !cfg!(windows) { return Ok(254 - extension.len()); }
     let budget = directory.map(|d| 248usize.saturating_sub(d.to_string_lossy().encode_utf16().count() + extension.len() + 2)).unwrap_or(180).min(180);
     if budget < 16 { return Err(AppError::new("PATH", "目标路径过长，请选择层级更浅的文件夹")); }
     Ok(budget)

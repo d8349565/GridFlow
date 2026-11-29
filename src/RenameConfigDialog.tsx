@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
-import { save } from "@tauri-apps/plugin-dialog";
 import { LockKeyhole } from "lucide-react";
-import { call } from "./api";
+import { call, savePath } from "./api";
+import { isFnos } from "./fnos";
 import { Button, Modal } from "./components";
 import type { RenamePreset, RenameRules } from "./types";
 
@@ -21,7 +21,7 @@ export default function RenameConfigDialog({ mode, path, rules, onLoad, onSaved,
     setWorking(true); onWorking(true); setError("");
     try {
       if (mode === "save") {
-        const target=await save({ defaultPath:"汇格命名配置.gfrcfg", filters:[{name:"汇格加密命名配置",extensions:["gfrcfg"]}] });
+        const target=await savePath("汇格命名配置.gfrcfg", "gfrcfg");
         if (!target) return;
         await call("rename_save_config", { path:target, password, rules }); onSaved(target);
       } else {
@@ -39,7 +39,7 @@ export default function RenameConfigDialog({ mode, path, rules, onLoad, onSaved,
         {mode === "save" && <><label className="rename-field">再次输入密码<input type="password" autoComplete="new-password" required value={repeat} disabled={working} onChange={e => setRepeat(e.target.value)} /></label><small>请保管好密码，忘记密码将无法打开此配置。</small></>}
         {error && <p className="notice error" role="alert">{error}</p>}
       </div>
-      <div className="modal-footer"><Button disabled={working} onClick={onClose}>取消</Button><Button type="submit" primary icon={LockKeyhole} loading={working} disabled={!password || (mode === "save" && (Array.from(password).length < 8 || password !== repeat))}>{mode === "save" ? "选择位置并导出" : "解密并导入"}</Button></div>
+      <div className="modal-footer"><Button disabled={working} onClick={onClose}>取消</Button><Button type="submit" primary icon={LockKeyhole} loading={working} disabled={!password || (mode === "save" && (Array.from(password).length < 8 || password !== repeat))}>{mode === "save" ? isFnos ? "加密并下载" : "选择位置并导出" : "解密并导入"}</Button></div>
     </form>
   </Modal>;
 }
